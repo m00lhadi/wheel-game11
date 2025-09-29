@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>🎮 لعبة الطابقة — مراحل إنتاج الأفلام</title>
+  <style>
+    :root{
+      --bg:#0f172a;--panel:#0b1326;--ink:#e5e7eb;--muted:#93a3b8;--accent:#22d3ee;--ok:#22c55e;--bad:#ef4444;--warn:#f59e0b
+    }
+    html,body{margin:0;padding:0;background:radial-gradient(1200px 700px at 80% -10%, #15203b 0%, #0f172a 60%, #0b0f20 100%);color:var(--ink);font-family:"Segoe UI", Tahoma, "Noto Naskh Arabic", system-ui, sans-serif;min-height:100%}
+    .wrap{max-width:1100px;margin:24px auto;padding:12px}
+    header{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+    h1{margin:0;font-size:clamp(22px,3.5vw,34px)}
+    .sub{color:var(--muted);font-size:14px}
+    .hud{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+    .badge{border:1px solid #2b3d56;background:#0b162d;padding:6px 10px;border-radius:999px}
+    .btn{border:1px solid #2b3d56;background:#0b162d;color:var(--ink);padding:8px 12px;border-radius:12px;cursor:pointer;font-weight:700}
+    .btn:hover{border-color:#4b6b8f}
+    .btn.ok{border-color:#116b3a}
+    .btn.warn{border-color:#a2610b}
+    .board{display:grid;grid-template-columns:1.1fr .9fr;gap:14px;margin-top:16px}
+    .panel{background:linear-gradient(180deg,#0c152b,#0b1224);border:1px solid #22324a;border-radius:18px;box-shadow:0 8px 24px rgba(0,0,0,.35);padding:14px}
+    h2{margin:4px 0 10px;font-size:18px}
+
+    /* card list */
+    .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+    .card{user-select:none;background:#0a162b;border:1px solid #1d2a3b;border-radius:14px;padding:10px 12px;cursor:grab;box-shadow:0 4px 16px rgba(0,0,0,.25);transition:transform .08s}
+    .card:active{cursor:grabbing;transform:scale(.98)}
+    .card[data-state="placed"]{opacity:.55;cursor:default}
+
+    /* drop zones */
+    .zones{display:grid;gap:12px}
+    .zone{min-height:120px;background:#091227;border:2px dashed #243244;border-radius:14px;padding:10px}
+    .zone header{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+    .zone h3{margin:0;font-size:16px}
+    .zone .hint{color:var(--muted);font-size:12px}
+    .zone .stack{display:flex;flex-wrap:wrap;gap:8px}
+    .chip{font-size:12px;border:1px solid #2b3d56;background:#0a162b;border-radius:999px;padding:4px 8px}
+    .zone.ok{border-color:#14532d}
+    .zone.bad{border-color:#7f1d1d}
+
+    .footer{margin-top:10px;color:var(--muted);font-size:13px}
+
+    /* modal */
+    .modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;place-items:center;padding:16px}
+    .modal .box{max-width:520px;width:100%;background:#0c152b;border:1px solid #22324a;border-radius:18px;padding:18px;text-align:center}
+    .modal h3{margin:0 0 6px}
+    .modal p{margin:6px 0;color:var(--muted)}
+
+    /* confetti canvas */
+    #fx{position:fixed;pointer-events:none;inset:0}
+
+    @media (max-width:980px){
+      .board{grid-template-columns:1fr}
+    }
+  </style>
+</head>
+<body>
+  <canvas id="fx"></canvas>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>🎮 لعبة الطابقة — مراحل إنتاج الأفلام</h1>
+        <div class="sub">اسحبي بطاقة المهمة إلى المرحلة الصحيحة: <b>ما قبل الإنتاج</b> · <b>الإنتاج</b> · <b>ما بعد الإنتاج</b></div>
+      </div>
+      <div class="hud">
+        <span class="badge">النتيجة: <b id="score">0</b></span>
+        <span class="badge">أفضل نتيجة: <b id="best">0</b></span>
+        <span class="badge">الوقت: <b id="time">90</b>s</span>
+        <span class="badge">محاولات: <b id="lives">3</b></span>
+        <button class="btn" id="hintBtn" title="تلميح 50/50">تلميح 50/50</button>
+        <button class="btn warn" id="resetBtn">إعادة</button>
+      </div>
+    </header>
+
+    <div class="board">
+      <!-- Cards -->
+      <section class="panel">
+        <h2>🎴 بطاقات المهام</h2>
+        <div id="cards" class="cards" aria-live="polite"></div>
+      </section>
+
+      <!-- Drop zones -->
+      <section class="panel">
+        <h2>🎯 مناطق الإسقاط</h2>
+        <div class="zones">
+          <div class="zone" data-zone="pre" aria-label="ما قبل الإنتاج">
+            <header><h3>ما قبل الإنتاج</h3><span class="hint">تخطيط وكتابة وتمويل</span></header>
+            <div class="stack" id="stack-pre"></div>
+          </div>
+          <div class="zone" data-zone="prod" aria-label="الإنتاج">
+            <header><h3>الإنتاج</h3><span class="hint">تصوير وتمثيل وإضاءة</span></header>
+            <div class="stack" id="stack-prod"></div>
+          </div>
+          <div class="zone" data-zone="post" aria-label="ما بعد الإنتاج">
+            <header><h3>ما بعد الإنتاج</h3><span class="hint">مونتاج وصوت ومؤثرات</span></header>
+            <div class="stack" id="stack-post"></div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div class="footer">قواعد اللعبة: لديكِ <b>90 ثانية</b> و<b>3 محاولات</b>. كل إجابة صحيحة = +10 نقاط (ومضاعِف سلسلة). الخطأ يخصم محاولة ويعيد تعيين المضاعِف.
+      استخدمي <b>تلميح 50/50</b> مرة واحدة — يُظهر منطقتين محتملتين فقط.
+    </div>
+  </div>
+
+  <!-- نهاية اللعبة -->
+  <div class="modal" id="endModal" role="dialog" aria-modal="true" aria-labelledby="endTitle">
+    <div class="box">
+      <h3 id="endTitle">انتهى الوقت! ⏳</h3>
+      <p id="endMsg"></p>
+      <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:10px">
+        <button class="btn ok" id="againBtn">لعبة جديدة</button>
+        <button class="btn" id="shareBtn">مشاركة نتيجتي</button>
+        <button class="btn" id="printBtn">طباعة</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+  // --------- بيانات البطاقات ---------
+  const DATA = [
+    {t:'كتابة السيناريو', k:'pre'},
+    {t:'لوحات القصة (Storyboard)', k:'pre'},
+    {t:'تحديد الميزانية والتمويل', k:'pre'},
+    {t:'اختيار الممثلين', k:'pre'},
+    {t:'تحديد مواقع التصوير والتصاريح', k:'pre'},
+    {t:'الجدولة وخطة التصوير', k:'pre'},
+
+    {t:'تصوير المشاهد', k:'prod'},
+    {t:'الإضاءة والتصوير السينمائي', k:'prod'},
+    {t:'تسجيل الصوت والحوار', k:'prod'},
+    {t:'الإخراج وإدارة المشاهد', k:'prod'},
+    {t:'الملابس والمكياج', k:'prod'},
+
+    {t:'المونتاج وتجميع اللقطات', k:'post'},
+    {t:'تصحيح الألوان', k:'post'},
+    {t:'المؤثرات البصرية (VFX)', k:'post'},
+    {t:'تصميم الصوت والمكساج', k:'post'},
+    {t:'الموسيقى والتعليق الصوتي', k:'post'},
+    {t:'التصدير والتوزيع', k:'post'},
+  ];
+
+  // --------- حالة اللعبة ---------
+  let shuffled = [];
+  let score = 0, best = Number(localStorage.getItem('film_best')||0);
+  let lives = 3, time = 90, timer = null;
+  let streak = 0, multiplier = 1;
+  let hintUsed = false;
+
+  const elCards = document.getElementById('cards');
+  const elScore = document.getElementById('score');
+  const elBest = document.getElementById('best');
+  const elLives = document.getElementById('lives');
+  const elTime  = document.getElementById('time');
+  const modal = document.getElementById('endModal');
+  const endMsg = document.getElementById('endMsg');
+
+  function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+
+  function start(){
+    shuffled = shuffle(DATA.map((x,i)=>({...x,id:i})));
+    score=0; lives=3; time=90; streak=0; multiplier=1; hintUsed=false;
+    elScore.textContent=score; elLives.textContent=lives; elTime.textContent=time; elBest.textContent=best;
+    renderCards();
+    clearStacks();
+    clearInterval(timer);
+    timer = setInterval(()=>{ time--; elTime.textContent=time; if(time<=0) endGame('الوقت انتهى!'); },1000);
+  }
+
+  function renderCards(){
+    elCards.innerHTML='';
+    shuffled.forEach(item=>{
+      const c = document.createElement('div');
+      c.className='card';
+      c.textContent = item.t;
+      c.draggable=true; c.dataset.key=item.k; c.dataset.id=item.id;
+      c.addEventListener('dragstart', onDragStart);
+      c.addEventListener('touchstart', onTouchStart, {passive:true});
+      elCards.appendChild(c);
+    });
+  }
+
+  function clearStacks(){
+    document.getElementById('stack-pre').innerHTML='';
+    document.getElementById('stack-prod').innerHTML='';
+    document.getElementById('stack-post').innerHTML='';
+    document.querySelectorAll('.zone').forEach(z=>z.classList.remove('ok','bad'));
+  }
+
+  // DnD events
+  function onDragStart(e){ e.dataTransfer.setData('text/plain', e.target.dataset.id); }
+  document.querySelectorAll('.zone').forEach(zone=>{
+    zone.addEventListener('dragover', e=>e.preventDefault());
+    zone.addEventListener('drop', onDrop);
+  });
+
+  function onDrop(e){
+    e.preventDefault();
+    const id = e.dataTransfer.getData('text/plain');
+    placeCard(id, e.currentTarget);
+  }
+
+  // Touch support (simple)
+  function onTouchStart(ev){
+    const el = ev.currentTarget; let touch = ev.touches[0];
+    const move = (e)=>{ touch = e.touches[0]; };
+    const end = ()=>{
+      document.removeEventListener('touchmove', move);
+      document.removeEventListener('touchend', end);
+      // find zone under finger
+      const elem = document.elementFromPoint(touch.clientX, touch.clientY);
+      const zone = elem?.closest?.('.zone');
+      if(zone) placeCard(el.dataset.id, zone);
+    };
+    document.addEventListener('touchmove', move, {passive:true});
+    document.addEventListener('touchend', end, {once:true});
+  }
+
+  function placeCard(id, zone){
+    const card = elCards.querySelector(`.card[data-id="${id}"]`);
+    if(!card || card.dataset.state==='placed') return;
+    const target = zone.getAttribute('data-zone');
+    const correct = card.dataset.key === target;
+
+    zone.classList.remove('ok','bad');
+    zone.classList.add(correct? 'ok':'bad');
+    setTimeout(()=>zone.classList.remove('ok','bad'), 400);
+
+    if(correct){
+      // score
+      streak++; multiplier = 1 + Math.floor(streak/3); // +1x every 3 streak
+      const gained = 10 * multiplier;
+      score += gained; elScore.textContent=score;
+
+      // move chip to stack
+      const stack = document.getElementById('stack-'+target);
+      const chip = document.createElement('span'); chip.className='chip'; chip.textContent=card.textContent;
+      stack.appendChild(chip);
+      card.dataset.state='placed'; card.style.opacity='.5'; card.style.cursor='default'; card.draggable=false;
+
+      confetti(12);
+      checkVictory();
+    } else {
+      lives--; streak=0; multiplier=1; elLives.textContent=lives;
+      shake(card);
+      if(lives<=0) endGame('انتهت المحاولات!');
+    }
+  }
+
+  function checkVictory(){
+    const allPlaced = [...document.querySelectorAll('.card')].every(c=>c.dataset.state==='placed');
+    if(allPlaced) endGame('أحسنتِ! أنجزتِ كل البطاقات بنجاح 🎉');
+  }
+
+  function endGame(msg){
+    clearInterval(timer);
+    best = Math.max(best, score); localStorage.setItem('film_best', best);
+    document.getElementById('best').textContent = best;
+    document.getElementById('endTitle').textContent = msg.includes('أحسنت')? 'فوز! 🏆' : 'انتهت اللعبة';
+    endMsg.innerHTML = `نتيجتك: <b>${score}</b> · أفضل نتيجة: <b>${best}</b>`;
+    modal.style.display='grid';
+    confetti(80);
+  }
+
+  document.getElementById('againBtn').onclick = ()=>{ modal.style.display='none'; start(); };
+  document.getElementById('printBtn').onclick = ()=>window.print();
+  document.getElementById('resetBtn').onclick = ()=>start();
+
+  // Share
+  document.getElementById('shareBtn').onclick = async ()=>{
+    const text = `نتيجتي في لعبة الطابقة لمراحل إنتاج الأفلام: ${score} — هل تتحدّينني؟`;
+    if(navigator.share){ try{ await navigator.share({text}); } catch{} }
+    else { navigator.clipboard.writeText(text); alert('تم نسخ النتيجة إلى الحافظة ✅'); }
+  };
+
+  // Hint 50/50 (once)
+  document.getElementById('hintBtn').onclick = ()=>{
+    if(hintUsed) return alert('استخدمتِ التلميح بالفعل.');
+    hintUsed = true; 
+    // يظل مفتوح منطقتين: الصحيحة وعشوائية أخرى
+    const zones = ['pre','prod','post'];
+    const other = zones.filter(z=>z!==zones[Math.floor(Math.random()*zones.length)]);
+    document.querySelectorAll('.zone').forEach(z=>{
+      const k = z.getAttribute('data-zone');
+      z.style.opacity = (k==='pre' || k==='prod' || k==='post') ? 1 : 1; // placeholder
+    });
+    alert('التلميح: فكّري أولًا في "التخطيط" قبل "التصوير" وقبل "المونتاج".');
+  };
+
+  // Small effects
+  function shake(el){ el.animate([{transform:'translateX(0)'},{transform:'translateX(-6px)'},{transform:'translateX(6px)'},{transform:'translateX(0)'}],{duration:250}); }
+
+  // Confetti
+  const fx = document.getElementById('fx'); const ctx = fx.getContext('2d');
+  let parts = [];
+  function confetti(n=30){
+    resizeFX();
+    for(let i=0;i<n;i++){
+      parts.push({x:Math.random()*fx.width, y:-10, r:2+Math.random()*4, vx:(Math.random()-.5)*2, vy:2+Math.random()*3, life:80+Math.random()*60});
+    }
+    if(!anim) loop();
+  }
+  let anim=null;
+  function loop(){
+    anim = requestAnimationFrame(loop);
+    ctx.clearRect(0,0,fx.width,fx.height);
+    parts.forEach(p=>{ p.x+=p.vx; p.y+=p.vy; p.vy+=0.02; p.life--; ctx.beginPath(); ctx.arc(p.x,p.y,p.r,0,Math.PI*2); ctx.fillStyle=`hsl(${(p.life*7)%360} 80% 60%)`; ctx.fill();});
+    parts = parts.filter(p=>p.life>0 && p.y<fx.height+10);
+    if(parts.length===0){ cancelAnimationFrame(anim); anim=null; }
+  }
+  function resizeFX(){ fx.width=innerWidth; fx.height=innerHeight; }
+  addEventListener('resize', resizeFX);
+
+  // Start
+  start();
+</script>
+</body>
+</html>
